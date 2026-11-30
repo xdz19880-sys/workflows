@@ -1,0 +1,60 @@
+name: X3Pro Android CI
+run-name: X3Pro USB Diagnostic Lab APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate project source (folder or uploaded ZIP)
+        shell: bash
+        run: |
+          if [ -f gradlew ]; then
+            PROJECT_DIR=.
+          else
+            ARCHIVE=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
+            if [ -z "$ARCHIVE" ]; then echo 'No project folder or source ZIP found'; exit 1; fi
+            mkdir -p _x3pro_source
+            unzip -q "$ARCHIVE" -d _x3pro_source
+            WRAPPER=$(find _x3pro_source -type f -name gradlew -print -quit)
+            if [ -z "$WRAPPER" ]; then echo 'gradlew not found in uploaded ZIP'; exit 1; fi
+            PROJECT_DIR=$(dirname "$WRAPPER")
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+
+      - name: Install Android SDK 34
+        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: X3PRO-USB-Diagnostic-Lab-1.0.4-Android14
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
